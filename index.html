@@ -110,6 +110,32 @@ button, input { font: inherit; color: inherit; }
   .row { grid-template-columns: 1fr; }
 }
 
+/* общий пульт сцены */
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 10px; background: var(--side); border-radius: 8px; padding: 8px 10px; }
+.bar input[type=range] { flex: 1 1 220px; min-width: 120px; accent-color: var(--accent); }
+.bar .tm { font-size: 13px; color: var(--text-2); min-width: 92px; }
+.bar .stt { font-size: 13px; color: var(--text-2); }
+.bar .stt.load { color: var(--work); }
+.bar .hint { font-size: 12px; color: var(--text-3); margin-left: auto; }
+.tile.vid { cursor: pointer; }
+.tile.snd { box-shadow: inset 0 0 0 2px var(--accent); }
+.tile .badge { position: absolute; left: 8px; top: 8px; background: var(--accent); color: var(--accent-ink); font-size: 12px; font-weight: 600; border-radius: 5px; padding: 2px 7px; display: none; pointer-events: none; }
+.tile.snd .badge { display: block; }
+.box .ov { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 8px; background: rgba(0,0,0,.62); color: var(--text); font-size: 14px; pointer-events: none; }
+.box .ov i { display: block; width: min(60%, 260px); height: 4px; border-radius: 2px; background: rgba(255,255,255,.18); overflow: hidden; }
+.box .ov i u { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+.box .ph.no b { color: #ff6961; }
+.box .ph.q b { color: var(--text-2); }
+.box .ph span { max-width: 460px; }
+.under { padding: 7px 10px 9px; font-size: 13px; color: var(--text-2); display: flex; flex-direction: column; gap: 4px; }
+.under .note { color: var(--accent); }
+.under .rv { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.under .rv b { color: var(--text); font-weight: 600; }
+.under .rv .who { color: var(--text-3); font-size: 12px; }
+.time { color: var(--text-2); font-size: 13px; margin: 0 0 10px; }
+.time b { color: var(--text); }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 3px 22px; flex: 1 1 100%; }
+
 </style>
 </head>
 <body>
@@ -140,7 +166,8 @@ button, input { font: inherit; color: inherit; }
 </div>
 
 <script>
-/* Muse Video — первый тест. Данные и ролики Muse лежат в d/*.bin, зашифрованы; ролики других моделей — прямые ссылки CDN. */
+/* Muse Video — первый тест. Данные, ролики Muse и локальные входы лежат в d/*.bin, зашифрованы; ролики других моделей — прямые ссылки CDN.
+   Плеер: в открытой сцене сначала догружаются все ролики, потом все стартуют с нуля и идут вместе; повтор — общий, по самому длинному. */
 (function () {
   'use strict';
   var $ = function (s) { return document.querySelector(s); };
@@ -153,9 +180,19 @@ button, input { font: inherit; color: inherit; }
       .then(function (bits) { return new Uint8Array(bits); });
   }
   var KEY = null;
-  function fetchBin(url, opt) {
-    return fetch(url, opt || {}).then(function (r) { if (!r.ok) throw new Error('net'); return r.arrayBuffer(); })
-      .then(function (b) { return new Uint8Array(b); }, function () { var x = new Error('net'); x.net = true; throw x; });
+  function fetchBin(url, opt, onProg) { // целиком в память, с прогрессом 0..1
+    return fetch(url, opt || {}).then(function (r) {
+      if (!r.ok) throw new Error('net');
+      var total = +r.headers.get('Content-Length') || 0;
+      if (!onProg || !r.body || !r.body.getReader || !total || r.headers.get('Content-Encoding')) return r.arrayBuffer().then(function (b) { return new Uint8Array(b); });
+      var rd = r.body.getReader(), parts = [], got = 0;
+      return (function pump() {
+        return rd.read().then(function (x) {
+          if (x.done) { var a = new Uint8Array(got), o = 0; parts.forEach(function (p) { a.set(p, o); o += p.length; }); return a; }
+          parts.push(x.value); got += x.value.length; onProg(Math.min(1, got / total)); return pump();
+        });
+      })();
+    }).catch(function () { var x = new Error('net'); x.net = true; throw x; });
   }
   function decrypt(b) { return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, KEY, b.slice(12)); }
   function unlock(raw) {
@@ -189,37 +226,45 @@ button, input { font: inherit; color: inherit; }
   })();
 
   /* ======================= страница ======================= */
-  var DATA = null, cur = null, vids = [], sound = 0, blobs = {};
+  var DATA = null, cur = null, P = null, blobs = {};
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function num(x, d) { return (Math.round(x * Math.pow(10, d)) / Math.pow(10, d)).toFixed(d).replace('.', ','); }
+  function clock(t) { t = Math.max(0, t || 0); return Math.floor(t / 60) + ':' + ('0' + Math.floor(t % 60)).slice(-2); }
+  function mins(sec) { var m = Math.floor(sec / 60), s = sec % 60; return (m ? m + ' мин ' : '') + s + ' с'; }
   function info(t) {
     var a = [];
     if (t.dur) a.push(num(t.dur, 1) + ' с');
     if (t.w && t.h) a.push(t.w + '×' + t.h);
     if (t.fps) a.push(String(Math.round(t.fps * 100) / 100).replace('.', ',') + ' к/с');
-    if (t.audio === true) a.push('звук'); if (t.audio === false) a.push('без звука');
+    if (t.asound) a.push('звук ' + t.asound); else if (t.audio === true) a.push('звук'); else if (t.audio === false) a.push('без звука');
     return a.join(' · ');
   }
   function ready(s) { return s.tiles.filter(function (t) { return t.s === 'done'; }).length; }
+  function blobOf(bin, type, onProg) {
+    return blobs[bin] || (blobs[bin] = fetchBin(bin, null, onProg).then(decrypt).then(function (p) { return URL.createObjectURL(new Blob([p], { type: type })); })
+      .catch(function (e) { delete blobs[bin]; throw e; }));
+  }
 
   function start(d) {
     DATA = d;
     document.title = d.title;
-    var tot = 0, ok = 0; d.scenes.forEach(function (s) { tot += s.tiles.length; ok += ready(s); });
+    var tot = 0, ok = 0; d.scenes.forEach(function (s) { tot += s.tiles.filter(function (t) { return t.s !== 'refused'; }).length; ok += ready(s); });
     $('#tSub').textContent = 'роликов Muse готово ' + ok + ' из ' + tot + ' · обновлено ' + new Date(d.built).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
     var f = $('#facts'); f.textContent = '';
     d.facts.forEach(function (p) { var s = el('span'); s.appendChild(el('i', '', p[0])); s.appendChild(document.createTextNode(p[1])); f.appendChild(s); });
     f.appendChild(el('span', 'src', '(' + d.facts_src + ')'));
     var side = $('#side'); side.textContent = '';
-    [['T2V', 'Текст → видео'], ['I2V', 'Фото → видео']].forEach(function (g) {
-      side.appendChild(el('h3', '', g[1]));
+    d.groups.forEach(function (g) {
+      if (!d.scenes.some(function (s) { return s.group === g.key; })) return;
+      side.appendChild(el('h3', '', g.title));
       d.scenes.forEach(function (s, i) {
-        if (s.kind !== g[0]) return;
+        if (s.group !== g.key) return;
         var b = el('button'); b.type = 'button'; b.dataset.i = i;
         b.appendChild(el('span', 'nm', s.name));
-        var st = el('span', 'st num'); var dot = el('span', 'dot' + (ready(s) === s.tiles.length ? ' ok' : '')); st.appendChild(dot);
-        st.appendChild(document.createTextNode(ready(s) ? ready(s) + ' из ' + s.tiles.length : 'в работе')); b.appendChild(st);
-        b.addEventListener('click', function () { show(i); });
+        var n = ready(s), all = s.tiles.every(function (t) { return t.s === 'done' || t.s === 'refused'; }), q = s.tiles.some(function (t) { return t.s === 'queue'; });
+        var st = el('span', 'st num'); st.appendChild(el('span', 'dot' + (all ? ' ok' : '')));
+        st.appendChild(document.createTextNode(n ? n + ' из ' + s.tiles.length : q ? 'в очереди' : 'в работе')); b.appendChild(st);
+        b.addEventListener('click', function () { show(i); b.blur(); });
         side.appendChild(b);
       });
     });
@@ -228,129 +273,260 @@ button, input { font: inherit; color: inherit; }
     show(want);
   }
 
-  function museVideo(t, box) {
-    var ph = el('div', 'ph load'); ph.appendChild(el('b', '', 'Загрузка…')); box.appendChild(ph);
-    var v = document.createElement('video'); v.controls = true; v.playsInline = true; v.preload = 'auto'; v.hidden = true; box.appendChild(v);
-    var scene = cur;
-    (blobs[t.bin] || (blobs[t.bin] = fetchBin(t.bin).then(decrypt).then(function (p) { return URL.createObjectURL(new Blob([p], { type: 'video/mp4' })); })))
-      .then(function (u) { if (scene !== cur) return; v.src = u; v.hidden = false; ph.remove(); },
-        function () { delete blobs[t.bin]; ph.className = 'ph'; ph.firstChild.textContent = 'Не загрузилось'; ph.appendChild(document.createTextNode('Обновите страницу')); });
-    return v;
-  }
-  function tileEl(o) { // o: {muse, name, inf, video(box) -> video|null, orig, takes}
+  /* ---------- плеер сцены: все ролики грузятся, потом идут вместе ---------- */
+  function Player() { this.items = []; this.state = 'loading'; this.sound = 0; this.t0 = Date.now(); this.slow = false; this.dead = false; this.blocked = false; }
+  Player.prototype.add = function (root, box, v) {
+    var self = this, it = { v: v, root: root, ready: false, prog: 0, fail: false };
+    it.ov = el('div', 'ov'); it.txt = el('span', '', 'Загрузка…'); var bar = el('i'); it.fill = el('u'); bar.appendChild(it.fill); it.ov.appendChild(it.txt); it.ov.appendChild(bar);
+    box.appendChild(it.ov); box.appendChild(el('span', 'badge', 'звук'));
+    v.playsInline = true; v.preload = 'auto'; v.controls = false; v.muted = true;
+    var upd = function () {
+      if (it.ready || !v.duration || !v.buffered.length) return;
+      var e = v.buffered.end(v.buffered.length - 1);
+      self.prog(it, (it.base || 0) + (1 - (it.base || 0)) * Math.min(1, e / v.duration));
+      if (e >= v.duration - 0.25 && v.readyState >= 3) self.ok(it);
+    };
+    ['progress', 'loadedmetadata', 'loadeddata', 'canplay', 'suspend'].forEach(function (n) { v.addEventListener(n, upd); });
+    v.addEventListener('canplaythrough', function () { self.ok(it); });
+    v.addEventListener('error', function () { if (!v.getAttribute('src')) return; it.fail = true; it.txt.textContent = 'Не загрузилось'; self.check(); });
+    v.addEventListener('ended', function () { self.onEnded(); });
+    root.classList.add('vid');
+    root.addEventListener('click', function () { var i = self.items.indexOf(it); if (i === self.sound) self.toggle(); else self.setSound(i); });
+    this.items.push(it); return it;
+  };
+  Player.prototype.prog = function (it, p) { it.prog = Math.max(it.prog, p); it.fill.style.width = Math.round(it.prog * 100) + '%'; it.txt.textContent = 'Загрузка ' + Math.round(it.prog * 100) + ' %'; };
+  Player.prototype.ok = function (it) { if (it.ready) return; it.ready = true; it.fill.style.width = '100%'; it.txt.textContent = 'Готов, ждёт остальные'; this.check(); };
+  Player.prototype.reload = function (it, url) { it.ready = false; it.fail = false; it.prog = 0; it.fill.style.width = '0'; it.txt.textContent = 'Загрузка…'; it.v.src = url; it.v.load(); this.arm(); };
+  Player.prototype.arm = function () { // снова ждать всех и стартовать с нуля
+    this.state = 'loading'; this.t0 = Date.now(); this.slow = false;
+    this.items.forEach(function (it) { it.v.pause(); it.ov.hidden = false; });
+    this.check();
+  };
+  Player.prototype.live = function () { return this.items.filter(function (it) { return !it.fail; }); };
+  Player.prototype.check = function () {
+    if (this.dead || this.state !== 'loading') return;
+    var L = this.live(); if (!L.length) return;
+    if (L.every(function (it) { return it.ready; })) this.startAll();
+  };
+  Player.prototype.startAll = function () {
+    this.items.forEach(function (it) { it.ov.hidden = !it.fail ? true : false; try { it.v.currentTime = 0; } catch (e) { /* */ } });
+    this.state = 'playing'; this.apply(); this.playAll(); if (this.ui) this.ui();
+  };
+  Player.prototype.apply = function () { var self = this; this.items.forEach(function (it, i) { it.v.muted = self.blocked || i !== self.sound; it.root.classList.toggle('snd', i === self.sound); }); };
+  Player.prototype.playAll = function () {
+    var self = this;
+    this.live().forEach(function (it) {
+      var v = it.v; if (v.duration && v.currentTime >= v.duration - 0.05) return;
+      var p = v.play();
+      if (p && p.catch) p.catch(function (e) {
+        if (e && e.name === 'NotAllowedError' && !v.muted) { self.blocked = true; self.apply(); var q = v.play(); if (q && q.catch) q.catch(function () {}); }
+      });
+    });
+  };
+  Player.prototype.toggle = function () {
+    if (this.state === 'loading') { if (this.live().some(function (it) { return it.v.readyState >= 2; })) this.startAll(); return; }
+    if (this.blocked) { this.blocked = false; this.apply(); if (this.state === 'playing') return; }
+    if (this.state === 'playing') { this.state = 'paused'; this.items.forEach(function (it) { it.v.pause(); }); }
+    else { this.state = 'playing'; if (this.allEnded()) this.startAll(); else this.playAll(); }
+  };
+  Player.prototype.setSound = function (i) { this.sound = i; this.blocked = false; this.apply(); };
+  Player.prototype.master = function () { var m = null; this.live().forEach(function (it) { if (it.v.duration && (!m || it.v.duration > m.v.duration)) m = it; }); return m; };
+  Player.prototype.total = function () { var m = this.master(); return m ? m.v.duration : 0; };
+  Player.prototype.allEnded = function () { var L = this.live(); return L.length > 0 && L.every(function (it) { return it.v.ended || (it.v.duration && it.v.currentTime >= it.v.duration - 0.05); }); };
+  Player.prototype.onEnded = function () { if (!this.dead && this.state === 'playing' && this.allEnded()) this.startAll(); };
+  Player.prototype.seek = function (t) {
+    if (this.state === 'loading') return;
+    this.live().forEach(function (it) { if (it.v.duration) it.v.currentTime = Math.min(t, it.v.duration - 0.03); });
+    if (this.state === 'playing') this.playAll();
+  };
+  Player.prototype.restart = function () { if (this.state === 'loading') { this.toggle(); return; } this.startAll(); };
+  Player.prototype.tick = function () {
+    if (this.dead) return;
+    if (this.state === 'loading') {
+      if (!this.slow && Date.now() - this.t0 > 25000) { // долго: считаем готовыми тех, кому есть что играть
+        this.slow = true; var self = this; this.live().forEach(function (it) { if (it.v.readyState >= 3) self.ok(it); });
+      }
+      return;
+    }
+    if (this.state !== 'playing') return;
+    var m = this.master(); if (!m || m.v.seeking) return;
+    var t = m.v.currentTime;
+    this.live().forEach(function (it) {
+      var v = it.v; if (it === m || v.seeking || !v.duration || v.readyState < 2) return;
+      if (t >= v.duration - 0.1) return; // короткий ролик доиграл и ждёт общий повтор
+      if (Math.abs(v.currentTime - t) > 0.25) { v.currentTime = t; if (v.paused) { var p = v.play(); if (p && p.catch) p.catch(function () {}); } }
+    });
+  };
+  Player.prototype.status = function () {
+    var L = this.live(), n = L.filter(function (it) { return it.ready; }).length, bad = this.items.length - L.length;
+    if (this.state === 'loading') return { load: true, text: 'Загрузка роликов: ' + n + ' из ' + L.length + (this.slow ? ' — долго; «Пуск» запустит без ожидания' : ' — запустятся вместе') };
+    return { load: false, text: (this.blocked ? 'Звук выключен браузером — кликните по ролику' : 'Идут вместе, повтор общий') + (bad ? ' · не загрузилось: ' + bad : '') };
+  };
+  Player.prototype.destroy = function () {
+    this.dead = true;
+    this.items.forEach(function (it) { try { it.v.pause(); it.v.removeAttribute('src'); it.v.load(); } catch (e) { /* */ } });
+  };
+  window.__musePlayer = function () { return P; };
+
+  function tileEl(o) {
     var t = el('div', 'tile' + (o.muse ? ' muse' : '')), cap = el('div', 'cap'), box = el('div', 'box');
     cap.appendChild(el('b', '', o.name));
     var inf = el('span', 'inf num', o.inf); cap.appendChild(inf);
     var tools = el('span', 'tools'); cap.appendChild(tools);
+    tools.addEventListener('click', function (e) { e.stopPropagation(); });
     t.appendChild(cap); t.appendChild(box);
     return { root: t, box: box, inf: inf, tools: tools };
   }
-  function addVideo(T, v) {
-    var idx = vids.length; vids.push(v);
-    v.muted = idx !== sound;
-    var sb = el('button', 'btn small' + (idx === sound ? ' on' : ''), 'звук'); sb.type = 'button'; sb.title = 'Слушать этот ролик';
-    sb.addEventListener('click', function () { setSound(idx); });
-    v._sb = sb; T.tools.appendChild(sb);
+  function fsBtn(T, v) {
     var fb = el('button', 'btn small', 'на весь экран'); fb.type = 'button';
-    fb.addEventListener('click', function () { (v.requestFullscreen || v.webkitRequestFullscreen || v.webkitEnterFullscreen || function () {}).call(v); });
+    fb.addEventListener('click', function () { (v.requestFullscreen || v.webkitRequestFullscreen || v.webkitEnterFullscreen || function () {}).call(v); fb.blur(); });
     T.tools.appendChild(fb);
   }
-  function setSound(i) { sound = i; vids.forEach(function (v, k) { v.muted = k !== i; if (v._sb) v._sb.classList.toggle('on', k === i); }); }
 
   function show(i) {
-    var s = DATA.scenes[i]; cur = s; vids = []; sound = 0;
+    if (P) { P.destroy(); P = null; }
+    var s = DATA.scenes[i]; cur = s;
     try { history.replaceState(null, '', '#' + s.id); } catch (e) { /* */ }
     Array.prototype.forEach.call($('#side').querySelectorAll('button'), function (b) { b.classList.toggle('cur', +b.dataset.i === i); });
     var m = $('#main'); m.textContent = '';
+    var p = P = new Player();
+    var ar = String(s.ar || '16:9').split(':'); var ratio = (+ar[0] || 16) + ' / ' + (+ar[1] || 9);
     var head = el('div', 'head'), t = el('div', 't');
     t.appendChild(el('h1', '', s.title));
-    var meta = el('div', 'meta');
-    meta.appendChild(document.createTextNode((s.kind === 'T2V' ? 'Текст → видео' : 'Фото → видео') + ' · в наборе ' + String(s.set_duration).replace('s', ' с') + ', ' + s.ar + ' · сцена ' + s.id + ' стресс-сета'));
+    var meta = el('div', 'meta'), g = DATA.groups.filter(function (x) { return x.key === s.group; })[0];
+    meta.appendChild(document.createTextNode((g ? g.title : '') + (s.set_duration ? ' · в наборе ' + String(s.set_duration).replace('s', ' с') : '') + ' · ' + s.ar + ' · сцена ' + s.id));
     if (s.text_only) { meta.appendChild(document.createTextNode(' · ')); meta.appendChild(el('span', 'warn', 'в наборе есть входное фото, Muse получила только текст')); }
     t.appendChild(meta); head.appendChild(t);
     var acts = el('div', 'acts');
-    var bp = el('button', 'btn primary', 'Промпт и входы'); bp.type = 'button'; bp.id = 'bPrompt'; bp.addEventListener('click', function () { sheet(s); });
-    var ba = el('button', 'btn', '▶ Пуск всех'); ba.type = 'button'; ba.id = 'bAll';
-    ba.addEventListener('click', function () {
-      var playing = vids.some(function (v) { return !v.paused && !v.ended; });
-      if (playing) { vids.forEach(function (v) { v.pause(); }); }
-      else { vids.forEach(function (v) { if (v.ended) v.currentTime = 0; var p = v.play(); if (p && p.catch) p.catch(function () {}); }); }
-    });
-    var br = el('button', 'btn', 'С начала'); br.type = 'button'; br.id = 'bRestart';
-    br.addEventListener('click', function () { vids.forEach(function (v) { try { v.currentTime = 0; } catch (e) { /* */ } var p = v.play(); if (p && p.catch) p.catch(function () {}); }); });
-    acts.appendChild(bp); acts.appendChild(ba); acts.appendChild(br); head.appendChild(acts); m.appendChild(head);
+    var bp = el('button', 'btn primary', 'Промпт и входы'); bp.type = 'button'; bp.id = 'bPrompt'; bp.addEventListener('click', function () { sheet(s); bp.blur(); });
+    acts.appendChild(bp); head.appendChild(acts); m.appendChild(head);
+    if (s.time) { var tm = el('p', 'time'); tm.id = 'sTime'; tm.appendChild(document.createTextNode('Агент Muse работал над заданием ')); tm.appendChild(el('b', 'num', mins(s.time)));
+      tm.appendChild(document.createTextNode(' — это весь его ход: генерация всех клипов задания и его проверка кадров, не чистая генерация.')); m.appendChild(tm); }
+
+    var bar = el('div', 'bar'); bar.id = 'bar';
+    var ba = el('button', 'btn', '▶ Пуск'); ba.type = 'button'; ba.id = 'bAll'; ba.addEventListener('click', function () { p.toggle(); ba.blur(); });
+    var br = el('button', 'btn', 'С начала'); br.type = 'button'; br.id = 'bRestart'; br.addEventListener('click', function () { p.restart(); br.blur(); });
+    var rg = document.createElement('input'); rg.type = 'range'; rg.min = 0; rg.max = 1000; rg.value = 0; rg.id = 'seek'; rg.setAttribute('aria-label', 'Перемотка всех роликов');
+    var drag = false; rg.addEventListener('input', function () { drag = true; p.seek(rg.value / 1000 * p.total()); });
+    rg.addEventListener('change', function () { drag = false; rg.blur(); });
+    var tmr = el('span', 'tm num', '0:00 / 0:00'), stt = el('span', 'stt', ''); stt.id = 'stt';
+    bar.appendChild(ba); bar.appendChild(br); bar.appendChild(rg); bar.appendChild(tmr); bar.appendChild(stt);
+    bar.appendChild(el('span', 'hint', 'клик по ролику — звук на него · пробел — пауза и пуск всех'));
+    m.appendChild(bar);
+    p.ui = function () {
+      var st = p.status(); stt.textContent = st.text; stt.className = 'stt' + (st.load ? ' load' : '');
+      ba.textContent = p.state === 'playing' ? '❚❚ Пауза' : '▶ Пуск';
+      var mm = p.master(), tot = p.total(); tmr.textContent = clock(mm ? mm.v.currentTime : 0) + ' / ' + clock(tot);
+      if (!drag && tot) rg.value = Math.round((mm.v.currentTime / tot) * 1000);
+    };
 
     var r1 = el('div', 'row'); r1.style.setProperty('--n', s.tiles.length); r1.id = 'rowMuse';
     s.tiles.forEach(function (x) {
-      var T = tileEl({ muse: true, name: x.label, inf: x.s === 'done' ? info(x) : '' });
-      if (x.s === 'done') addVideo(T, museVideo(x, T.box));
-      else { var ph = el('div', 'ph'); ph.appendChild(el('b', '', 'В работе')); ph.appendChild(document.createTextNode('Ролик ещё не готов')); T.box.appendChild(ph); }
+      var T = tileEl({ muse: true, name: x.label, inf: x.s === 'done' ? info(x) : '' }); T.box.style.aspectRatio = ratio;
+      if (x.s === 'done') {
+        var v = document.createElement('video'); T.box.appendChild(v);
+        var it = p.add(T.root, T.box, v); it.base = 0.9; fsBtn(T, v);
+        blobOf(x.bin, 'video/mp4', function (q) { if (!p.dead) p.prog(it, q * 0.9); }).then(function (u) { if (p.dead) return; p.prog(it, 0.9); v.src = u; v.load(); },
+          function () { it.fail = true; it.txt.textContent = 'Не загрузилось — обновите страницу'; p.check(); });
+        var un = el('div', 'under');
+        if (x.note) un.appendChild(el('div', 'note', x.note));
+        if (x.review) {
+          var rv = el('div', 'rv'), r = x.review;
+          if (r.verdict) { var a0 = el('span'); a0.appendChild(document.createTextNode('Вердикт: ')); a0.appendChild(el('b', '', r.verdict)); rv.appendChild(a0); }
+          else rv.appendChild(el('span', '', 'вердикт одним словом не дан'));
+          if (r.quality) { var a1 = el('span'); a1.appendChild(document.createTextNode('кино-качество ')); a1.appendChild(el('b', 'num', r.quality + '/10')); rv.appendChild(a1); }
+          if (r.adherence) { var a2 = el('span'); a2.appendChild(document.createTextNode('следование промпту ')); a2.appendChild(el('b', 'num', r.adherence + '/10')); rv.appendChild(a2); }
+          var rb = el('button', 'btn small', 'отчёт'); rb.type = 'button';
+          rb.addEventListener('click', function (e) { e.stopPropagation(); textSheet(x.label + ' — отчёт ' + r.model, 'Ролик смотрел ' + r.model + '. Это мнение модели, не наша оценка.', r.text); rb.blur(); });
+          rv.appendChild(rb); rv.appendChild(el('span', 'who', 'смотрел ' + r.model)); un.appendChild(rv);
+        }
+        if (un.childNodes.length) { un.addEventListener('click', function (e) { e.stopPropagation(); }); T.root.appendChild(un); }
+      } else {
+        var ph = el('div', 'ph' + (x.s === 'refused' ? ' no' : x.s === 'queue' ? ' q' : '')); ph.appendChild(el('b', '', x.title)); ph.appendChild(el('span', '', x.text)); T.box.appendChild(ph);
+      }
       r1.appendChild(T.root);
     });
     m.appendChild(r1);
     if (s.others.length) {
       var r2 = el('div', 'row'); r2.style.setProperty('--n', s.others.length); r2.id = 'rowOthers';
       s.others.forEach(function (o) {
-        var T = tileEl({ name: o.name, inf: info(o.takes[0]) });
-        var v = document.createElement('video'); v.controls = true; v.playsInline = true; v.preload = 'metadata'; v.src = o.takes[0].url; T.box.appendChild(v);
+        var T = tileEl({ name: o.name, inf: info(o.takes[0]) }); T.box.style.aspectRatio = ratio;
+        var v = document.createElement('video'); T.box.appendChild(v);
+        var it = p.add(T.root, T.box, v); v.src = o.takes[0].url; v.load();
         var a = el('a', '', 'оригинал'); a.target = '_blank'; a.rel = 'noopener noreferrer'; a.href = o.takes[0].orig || o.takes[0].url;
         if (o.takes.length > 1) o.takes.forEach(function (tk, k) {
-          var b = el('button', 'btn small' + (k === 0 ? ' on' : ''), 'дубль ' + (k + 1)); b.type = 'button';
+          var b = el('button', 'btn small tk' + (k === 0 ? ' on' : ''), 'дубль ' + (k + 1)); b.type = 'button';
           b.addEventListener('click', function () {
-            var was = !v.paused; v.src = tk.url; a.href = tk.orig || tk.url; T.inf.textContent = info(tk);
-            Array.prototype.forEach.call(T.tools.querySelectorAll('button'), function (q) { if (/^дубль/.test(q.textContent)) q.classList.toggle('on', q === b); });
-            if (was) { var p = v.play(); if (p && p.catch) p.catch(function () {}); }
+            if (b.classList.contains('on')) return;
+            Array.prototype.forEach.call(T.tools.querySelectorAll('.tk'), function (q) { q.classList.toggle('on', q === b); });
+            a.href = tk.orig || tk.url; T.inf.textContent = info(tk); p.reload(it, tk.url); b.blur();
           });
           T.tools.appendChild(b);
         });
-        addVideo(T, v); T.tools.appendChild(a);
+        fsBtn(T, v); T.tools.appendChild(a);
         r2.appendChild(T.root);
       });
       m.appendChild(r2);
     }
     if (s.summary) m.appendChild(el('p', 'meta', s.summary)).style.cssText = 'color:var(--text-2);font-size:13px;max-width:1100px;margin:14px 0 0';
+    p.apply(); p.check(); p.ui();
+    if (!p.items.length) { bar.hidden = true; }
   }
+  setInterval(function () { if (P && !P.dead) { P.tick(); if (P.ui) P.ui(); } }, 250);
+  document.addEventListener('visibilitychange', function () { if (document.hidden && P && P.state === 'playing') P.toggle(); });
 
+  /* ---------- боковой лист: промпт и входы, отчёт ---------- */
+  var wasPlaying = false;
+  function openSheet(title) {
+    $('#shTitle').textContent = title; var b = $('#shBody'); b.textContent = '';
+    wasPlaying = !!(P && P.state === 'playing'); if (wasPlaying) P.toggle();
+    $('#sheet').hidden = false; b.scrollTop = 0; return b;
+  }
+  function textSheet(title, lead, text) { var b = openSheet(title); var p = el('p', '', lead); p.style.marginTop = '14px'; b.appendChild(p); b.appendChild(el('pre', '', text)); }
   function sheet(s) {
-    $('#shTitle').textContent = s.name + ' — промпт и входы';
-    var b = $('#shBody'); b.textContent = '';
+    var b = openSheet(s.name + ' — промпт и входы');
     var jump = el('div', 'jump'); b.appendChild(jump);
     function h(t, small) {
       var x = el('h3', '', t); if (small) x.appendChild(el('small', '', small)); b.appendChild(x);
       var j = el('button', 'btn small', t); j.type = 'button'; j.addEventListener('click', function () { x.scrollIntoView({ block: 'start' }); }); jump.appendChild(j);
     }
-    h('Входные картинки', s.inputs.length ? (s.inputs[0].given ? 'Muse получила их вместе с промптом' : 'есть в наборе, но Muse их не давали — только текст') : '');
+    h('Входные картинки', s.inputs.length ? (s.inputs[0].given ? 'Muse получила их вместе с промптом, в этом порядке' : 'есть в наборе, но Muse их не давали — только текст') : '');
     if (!s.inputs.length) b.appendChild(el('p', '', 'У этой сцены входов нет: только текст.'));
     else {
       var g = el('div', 'ins');
-      s.inputs.forEach(function (i) {
+      s.inputs.forEach(function (i, k) {
         var a = el('a'); a.target = '_blank'; a.rel = 'noopener noreferrer';
-        if (i.url) { a.href = i.url; var im = document.createElement('img'); im.loading = 'lazy'; im.alt = i.name; im.src = i.url; a.appendChild(im); }
-        a.appendChild(el('span', '', i.name + (i.given ? '' : ' · Muse не получала'))); g.appendChild(a);
+        var im = document.createElement('img'); im.alt = i.name; a.appendChild(im);
+        if (i.url) { a.href = i.url; im.loading = 'lazy'; im.src = i.url; }
+        else if (i.bin) blobOf(i.bin, 'image/jpeg').then(function (u) { im.src = u; a.href = u; }, function () {});
+        a.appendChild(el('span', '', (k + 1) + '. ' + i.name + (i.given ? '' : ' · Muse не получала'))); g.appendChild(a);
       });
       b.appendChild(g);
     }
-    h('Наш промпт', 'из стресс-сета, отправлен Muse без правок');
+    h('Наш промпт', 'отправлен Muse без правок');
     b.appendChild(el('pre', '', s.prompt));
     if (s.ask) { var d0 = el('details'); d0.appendChild(el('summary', '', 'Что мы написали Muse перед промптом')); d0.appendChild(el('pre', '', s.ask)); b.appendChild(d0); }
     if (s.prompt_ru) { var d1 = el('details'); d1.appendChild(el('summary', '', 'Наш промпт по-русски')); d1.appendChild(el('pre', '', s.prompt_ru)); b.appendChild(d1); }
-    h('Промпт, переписанный самой Muse');
-    if (s.muse_prompt) b.appendChild(el('pre', '', s.muse_prompt));
-    else if (s.reply_full) b.appendChild(el('pre', '', s.reply_full));
-    else b.appendChild(el('p', '', 'Пока нет: Muse ещё не прислала свой вариант.'));
+    if (s.muse_prompt) { h('Промпт, переписанный самой Muse'); b.appendChild(el('pre', '', s.muse_prompt)); }
+    else if (s.reply_full) { h('Ответ Muse'); b.appendChild(el('pre', '', s.reply_full)); }
+    else { h('Промпт, переписанный самой Muse'); b.appendChild(el('p', '', 'Пока нет: Muse ещё не прислала свой вариант.')); }
     if (s.muse_note) { h('Что Muse сказала о своём дубле'); b.appendChild(el('pre', '', s.muse_note)); }
     if (s.muse_prompt && s.reply_full) { var d2 = el('details'); d2.appendChild(el('summary', '', 'Весь ответ Muse')); d2.appendChild(el('pre', '', s.reply_full)); b.appendChild(d2); }
     if (s.checks && s.checks.length) {
       h('Что проверяем в сцене');
-      var ul = el('ul', 'checks'); s.checks.forEach(function (c) { var li = el('li'); li.appendChild(el('b', '', c.name + '. ')); li.appendChild(document.createTextNode(c.detail || '')); ul.appendChild(li); }); b.appendChild(ul);
+      var ul = el('ul', 'checks'); s.checks.forEach(function (c) { var li = el('li'); li.appendChild(el('b', '', c.name + (c.detail ? '. ' : ''))); li.appendChild(document.createTextNode(c.detail || '')); ul.appendChild(li); }); b.appendChild(ul);
     }
-    $('#sheet').hidden = false; b.scrollTop = 0;
   }
-  setInterval(function () { var b = document.getElementById('bAll'); if (b) b.textContent = vids.some(function (v) { return !v.paused && !v.ended; }) ? '❚❚ Пауза' : '▶ Пуск всех'; }, 300);
-  function closeSheet() { $('#sheet').hidden = true; }
+  function closeSheet() { if ($('#sheet').hidden) return; $('#sheet').hidden = true; if (wasPlaying && P && P.state === 'paused') P.toggle(); wasPlaying = false; }
   $('#shClose').addEventListener('click', closeSheet);
   $('#sheet').addEventListener('click', function (e) { if (e.target === $('#sheet')) closeSheet(); });
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSheet(); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { closeSheet(); return; }
+    if ((e.key === ' ' || e.code === 'Space') && !$('#app').hidden && $('#sheet').hidden) {
+      var tg = e.target && e.target.tagName; if (tg === 'INPUT' && e.target.type !== 'range' || tg === 'TEXTAREA') return;
+      e.preventDefault(); if (P) P.toggle();
+    }
+  });
 })();
 
 </script>
