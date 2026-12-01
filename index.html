@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Muse Video — первый тест</title>
+<style>
+:root {
+  color-scheme: dark;
+  --canvas: #1c1c1e; --side: #222224; --raised: #2c2c2e; --video: #000; --empty: #18181a;
+  --line: rgba(255,255,255,.08); --line-2: rgba(255,255,255,.16);
+  --text: #f2f2f7; --text-2: rgba(235,235,245,.62); --text-3: rgba(235,235,245,.36);
+  --accent: #f5c84c; --accent-ink: #1c1c1e; --ok: #30d158; --work: #ff9f0a;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+  --side-w: 272px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--canvas); color: var(--text); }
+body { font: 400 15px/1.45 var(--font); -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+[hidden] { display: none !important; }
+.num { font-variant-numeric: tabular-nums; }
+.btn { appearance: none; background: var(--raised); border: 0; border-radius: 6px; padding: 7px 14px; cursor: pointer; white-space: nowrap; }
+.btn:hover { background: #3a3a3c; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.btn.primary:hover { background: #ffd866; }
+.btn.small { padding: 3px 9px; font-size: 12px; }
+.btn.on { background: var(--accent); color: var(--accent-ink); }
+.btn:disabled { opacity: .5; cursor: default; }
+
+/* вход */
+#gate { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
+#gate form { width: min(360px, 100%); display: grid; gap: 12px; }
+#gate h1 { font-size: 22px; margin: 0; }
+#gate p { margin: 0; color: var(--text-2); }
+#gate input { background: var(--raised); border: 1px solid var(--line-2); border-radius: 6px; padding: 10px 12px; width: 100%; }
+.err { min-height: 20px; font-size: 13px; color: #ff453a; }
+.err.wait { color: var(--text-2); }
+
+/* шапка */
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--side); }
+.brand b { font-size: 17px; }
+.brand span { color: var(--text-3); font-size: 12px; margin-left: 10px; }
+.facts { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--text-2); }
+.facts i { font-style: normal; color: var(--text-3); margin-right: 5px; }
+.facts .src { color: var(--text-3); }
+
+.layout { display: grid; grid-template-columns: var(--side-w) minmax(0, 1fr); min-height: calc(100vh - 50px); }
+.side { background: var(--side); border-right: 1px solid var(--line); padding: 8px; }
+.side h3 { font-size: 12px; font-weight: 600; color: var(--text-3); margin: 12px 8px 4px; text-transform: uppercase; letter-spacing: .04em; }
+.side button { display: flex; width: 100%; text-align: left; gap: 8px; align-items: baseline; background: none; border: 0; border-radius: 6px; padding: 7px 8px; cursor: pointer; }
+.side button:hover { background: var(--raised); }
+.side button.cur { background: var(--accent); color: var(--accent-ink); }
+.side .nm { flex: 1; min-width: 0; }
+.side .st { font-size: 12px; color: var(--text-3); white-space: nowrap; }
+.side button.cur .st { color: rgba(28,28,30,.65); }
+.dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--work); margin-right: 5px; vertical-align: 1px; }
+.dot.ok { background: var(--ok); }
+
+.main { padding: 14px 16px 40px; min-width: 0; }
+.head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 16px; margin-bottom: 12px; }
+.head .t { flex: 1 1 420px; min-width: 0; }
+.head h1 { font-size: 22px; line-height: 1.25; margin: 0 0 4px; }
+.head .meta { color: var(--text-2); font-size: 13px; }
+.head .meta .warn { color: var(--accent); }
+.head .acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.row { display: grid; gap: 10px; margin-bottom: 10px; grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); }
+.tile { background: var(--side); border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+.tile.muse { box-shadow: inset 0 2px 0 var(--accent); }
+.cap { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 7px 10px; }
+.cap b { font-size: 15px; }
+.cap .inf { color: var(--text-2); font-size: 12px; flex: 1; min-width: 120px; }
+.cap .tools { display: flex; gap: 6px; align-items: center; }
+.cap a { color: var(--text-2); font-size: 12px; }
+.box { position: relative; aspect-ratio: 16 / 9; background: var(--video); }
+.box video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.box .ph { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; color: var(--text-2); background: var(--empty); padding: 12px; font-size: 14px; }
+.box .ph b { display: block; color: var(--work); font-size: 17px; margin-bottom: 4px; }
+.box .ph.load b { color: var(--text); }
+
+/* промпт и входы */
+.sheet { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 20; display: flex; justify-content: flex-end; }
+.sheet-box { width: min(860px, 100%); height: 100%; background: var(--side); display: flex; flex-direction: column; border-left: 1px solid var(--line-2); }
+.sheet-head { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.sheet-head b { flex: 1; font-size: 17px; min-width: 0; }
+.sheet-body { overflow: auto; padding: 4px 16px 32px; }
+.jump { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 0 0; }
+.sheet-body h3 { scroll-margin-top: 8px; font-size: 15px; margin: 20px 0 6px; }
+.sheet-body h3 small { font-weight: 400; color: var(--text-2); margin-left: 6px; }
+.sheet-body pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--canvas); border-radius: 8px; padding: 12px; margin: 0; }
+.sheet-body p { margin: 0 0 8px; color: var(--text-2); }
+.sheet-body details { margin-top: 10px; }
+.sheet-body summary { cursor: pointer; color: var(--text-2); }
+.sheet-body details pre { margin-top: 8px; }
+.ins { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.ins a { display: block; background: var(--canvas); border-radius: 8px; overflow: hidden; color: var(--text-2); font-size: 12px; text-decoration: none; }
+.ins img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; }
+.ins span { display: block; padding: 5px 8px; }
+.checks { margin: 0; padding-left: 18px; color: var(--text-2); }
+.checks b { color: var(--text); font-weight: 600; }
+
+@media (max-width: 900px) {
+  .layout { grid-template-columns: 1fr; }
+  .side { border-right: 0; border-bottom: 1px solid var(--line); display: flex; overflow-x: auto; gap: 4px; }
+  .side h3 { display: none; }
+  .side button { width: auto; white-space: nowrap; }
+  .row { grid-template-columns: 1fr; }
+}
+
+</style>
+</head>
+<body>
+<div id="gate">
+  <form autocomplete="off">
+    <h1>Muse Video — первый тест</h1>
+    <p>Страница закрыта паролем.</p>
+    <input id="gPw" type="password" placeholder="Пароль" autofocus aria-label="Пароль">
+    <button id="gGo" class="btn primary" type="submit">Открыть</button>
+    <div id="gErr" class="err" role="status"></div>
+  </form>
+</div>
+<div id="app" hidden>
+  <header class="top">
+    <div class="brand"><b>Muse Video — первый тест</b><span id="tSub"></span></div>
+    <div id="facts" class="facts"></div>
+  </header>
+  <div class="layout">
+    <nav id="side" class="side" aria-label="Сцены"></nav>
+    <main id="main" class="main"></main>
+  </div>
+  <div id="sheet" class="sheet" hidden>
+    <div class="sheet-box" role="dialog" aria-modal="true" aria-label="Промпт и входы">
+      <div class="sheet-head"><b id="shTitle"></b><button id="shClose" class="btn" type="button">Закрыть</button></div>
+      <div id="shBody" class="sheet-body"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* Muse Video — первый тест. Данные и ролики Muse лежат в d/*.bin, зашифрованы; ролики других моделей — прямые ссылки CDN. */
+(function () {
+  'use strict';
+  var $ = function (s) { return document.querySelector(s); };
+  var SALT = "poCoY1icytkpO16hElUPYA==", ITER = 600000, KN = "muse-k-a58bc84f";
+  function b64(s) { var b = atob(s), a = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; }
+  function toB64(a) { var s = ''; for (var i = 0; i < a.length; i++) s += String.fromCharCode(a[i]); return btoa(s); }
+  function derive(pw) {
+    return crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits'])
+      .then(function (base) { return crypto.subtle.deriveBits({ name: 'PBKDF2', salt: b64(SALT), iterations: ITER, hash: 'SHA-256' }, base, 256); })
+      .then(function (bits) { return new Uint8Array(bits); });
+  }
+  var KEY = null;
+  function fetchBin(url, opt) {
+    return fetch(url, opt || {}).then(function (r) { if (!r.ok) throw new Error('net'); return r.arrayBuffer(); })
+      .then(function (b) { return new Uint8Array(b); }, function () { var x = new Error('net'); x.net = true; throw x; });
+  }
+  function decrypt(b) { return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, KEY, b.slice(12)); }
+  function unlock(raw) {
+    return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']).then(function (k) {
+      KEY = k; return fetchBin('d/page.bin', { cache: 'no-cache' });
+    }).then(decrypt).then(function (plain) {
+      var d = JSON.parse(new TextDecoder().decode(plain));
+      try { localStorage.setItem(KN, toB64(raw)); } catch (e) { /* private mode */ }
+      $('#gate').hidden = true; $('#app').hidden = false;
+      start(d);
+    });
+  }
+  $('#gate form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var err = $('#gErr'), btn = $('#gGo'), pw = $('#gPw').value;
+    if (!pw) { err.className = 'err'; err.textContent = 'Введите пароль'; return; }
+    err.className = 'err wait'; err.textContent = 'Проверяю…'; btn.disabled = true;
+    derive(pw).then(unlock).catch(function (x) {
+      err.className = 'err'; err.textContent = x && x.net ? 'Не удалось загрузить данные, попробуйте ещё раз' : 'Неверный пароль';
+      btn.disabled = false; $('#gPw').select();
+    });
+  });
+  (function () {
+    var s = null; try { s = localStorage.getItem(KN); } catch (e) { /* */ }
+    if (!s) return;
+    $('#gErr').className = 'err wait'; $('#gErr').textContent = 'Открываю…';
+    unlock(b64(s)).catch(function (x) {
+      if (!(x && x.net)) { try { localStorage.removeItem(KN); } catch (e) { /* */ } }
+      $('#gErr').className = 'err'; $('#gErr').textContent = x && x.net ? 'Не удалось загрузить данные, обновите страницу' : '';
+    });
+  })();
+
+  /* ======================= страница ======================= */
+  var DATA = null, cur = null, vids = [], sound = 0, blobs = {};
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function num(x, d) { return (Math.round(x * Math.pow(10, d)) / Math.pow(10, d)).toFixed(d).replace('.', ','); }
+  function info(t) {
+    var a = [];
+    if (t.dur) a.push(num(t.dur, 1) + ' с');
+    if (t.w && t.h) a.push(t.w + '×' + t.h);
+    if (t.fps) a.push(String(Math.round(t.fps * 100) / 100).replace('.', ',') + ' к/с');
+    if (t.audio === true) a.push('звук'); if (t.audio === false) a.push('без звука');
+    return a.join(' · ');
+  }
+  function ready(s) { return s.tiles.filter(function (t) { return t.s === 'done'; }).length; }
+
+  function start(d) {
+    DATA = d;
+    document.title = d.title;
+    var tot = 0, ok = 0; d.scenes.forEach(function (s) { tot += s.tiles.length; ok += ready(s); });
+    $('#tSub').textContent = 'роликов Muse готово ' + ok + ' из ' + tot + ' · обновлено ' + new Date(d.built).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    var f = $('#facts'); f.textContent = '';
+    d.facts.forEach(function (p) { var s = el('span'); s.appendChild(el('i', '', p[0])); s.appendChild(document.createTextNode(p[1])); f.appendChild(s); });
+    f.appendChild(el('span', 'src', '(' + d.facts_src + ')'));
+    var side = $('#side'); side.textContent = '';
+    [['T2V', 'Текст → видео'], ['I2V', 'Фото → видео']].forEach(function (g) {
+      side.appendChild(el('h3', '', g[1]));
+      d.scenes.forEach(function (s, i) {
+        if (s.kind !== g[0]) return;
+        var b = el('button'); b.type = 'button'; b.dataset.i = i;
+        b.appendChild(el('span', 'nm', s.name));
+        var st = el('span', 'st num'); var dot = el('span', 'dot' + (ready(s) === s.tiles.length ? ' ok' : '')); st.appendChild(dot);
+        st.appendChild(document.createTextNode(ready(s) ? ready(s) + ' из ' + s.tiles.length : 'в работе')); b.appendChild(st);
+        b.addEventListener('click', function () { show(i); });
+        side.appendChild(b);
+      });
+    });
+    var want = 0, h = decodeURIComponent(location.hash.slice(1));
+    d.scenes.forEach(function (s, i) { if (s.id === h) want = i; });
+    show(want);
+  }
+
+  function museVideo(t, box) {
+    var ph = el('div', 'ph load'); ph.appendChild(el('b', '', 'Загрузка…')); box.appendChild(ph);
+    var v = document.createElement('video'); v.controls = true; v.playsInline = true; v.preload = 'auto'; v.hidden = true; box.appendChild(v);
+    var scene = cur;
+    (blobs[t.bin] || (blobs[t.bin] = fetchBin(t.bin).then(decrypt).then(function (p) { return URL.createObjectURL(new Blob([p], { type: 'video/mp4' })); })))
+      .then(function (u) { if (scene !== cur) return; v.src = u; v.hidden = false; ph.remove(); },
+        function () { delete blobs[t.bin]; ph.className = 'ph'; ph.firstChild.textContent = 'Не загрузилось'; ph.appendChild(document.createTextNode('Обновите страницу')); });
+    return v;
+  }
+  function tileEl(o) { // o: {muse, name, inf, video(box) -> video|null, orig, takes}
+    var t = el('div', 'tile' + (o.muse ? ' muse' : '')), cap = el('div', 'cap'), box = el('div', 'box');
+    cap.appendChild(el('b', '', o.name));
+    var inf = el('span', 'inf num', o.inf); cap.appendChild(inf);
+    var tools = el('span', 'tools'); cap.appendChild(tools);
+    t.appendChild(cap); t.appendChild(box);
+    return { root: t, box: box, inf: inf, tools: tools };
+  }
+  function addVideo(T, v) {
+    var idx = vids.length; vids.push(v);
+    v.muted = idx !== sound;
+    var sb = el('button', 'btn small' + (idx === sound ? ' on' : ''), 'звук'); sb.type = 'button'; sb.title = 'Слушать этот ролик';
+    sb.addEventListener('click', function () { setSound(idx); });
+    v._sb = sb; T.tools.appendChild(sb);
+    var fb = el('button', 'btn small', 'на весь экран'); fb.type = 'button';
+    fb.addEventListener('click', function () { (v.requestFullscreen || v.webkitRequestFullscreen || v.webkitEnterFullscreen || function () {}).call(v); });
+    T.tools.appendChild(fb);
+  }
+  function setSound(i) { sound = i; vids.forEach(function (v, k) { v.muted = k !== i; if (v._sb) v._sb.classList.toggle('on', k === i); }); }
+
+  function show(i) {
+    var s = DATA.scenes[i]; cur = s; vids = []; sound = 0;
+    try { history.replaceState(null, '', '#' + s.id); } catch (e) { /* */ }
+    Array.prototype.forEach.call($('#side').querySelectorAll('button'), function (b) { b.classList.toggle('cur', +b.dataset.i === i); });
+    var m = $('#main'); m.textContent = '';
+    var head = el('div', 'head'), t = el('div', 't');
+    t.appendChild(el('h1', '', s.title));
+    var meta = el('div', 'meta');
+    meta.appendChild(document.createTextNode((s.kind === 'T2V' ? 'Текст → видео' : 'Фото → видео') + ' · в наборе ' + String(s.set_duration).replace('s', ' с') + ', ' + s.ar + ' · сцена ' + s.id + ' стресс-сета'));
+    if (s.text_only) { meta.appendChild(document.createTextNode(' · ')); meta.appendChild(el('span', 'warn', 'в наборе есть входное фото, Muse получила только текст')); }
+    t.appendChild(meta); head.appendChild(t);
+    var acts = el('div', 'acts');
+    var bp = el('button', 'btn primary', 'Промпт и входы'); bp.type = 'button'; bp.id = 'bPrompt'; bp.addEventListener('click', function () { sheet(s); });
+    var ba = el('button', 'btn', '▶ Пуск всех'); ba.type = 'button'; ba.id = 'bAll';
+    ba.addEventListener('click', function () {
+      var playing = vids.some(function (v) { return !v.paused && !v.ended; });
+      if (playing) { vids.forEach(function (v) { v.pause(); }); }
+      else { vids.forEach(function (v) { if (v.ended) v.currentTime = 0; var p = v.play(); if (p && p.catch) p.catch(function () {}); }); }
+    });
+    var br = el('button', 'btn', 'С начала'); br.type = 'button'; br.id = 'bRestart';
+    br.addEventListener('click', function () { vids.forEach(function (v) { try { v.currentTime = 0; } catch (e) { /* */ } var p = v.play(); if (p && p.catch) p.catch(function () {}); }); });
+    acts.appendChild(bp); acts.appendChild(ba); acts.appendChild(br); head.appendChild(acts); m.appendChild(head);
+
+    var r1 = el('div', 'row'); r1.style.setProperty('--n', s.tiles.length); r1.id = 'rowMuse';
+    s.tiles.forEach(function (x) {
+      var T = tileEl({ muse: true, name: x.label, inf: x.s === 'done' ? info(x) : '' });
+      if (x.s === 'done') addVideo(T, museVideo(x, T.box));
+      else { var ph = el('div', 'ph'); ph.appendChild(el('b', '', 'В работе')); ph.appendChild(document.createTextNode('Ролик ещё не готов')); T.box.appendChild(ph); }
+      r1.appendChild(T.root);
+    });
+    m.appendChild(r1);
+    if (s.others.length) {
+      var r2 = el('div', 'row'); r2.style.setProperty('--n', s.others.length); r2.id = 'rowOthers';
+      s.others.forEach(function (o) {
+        var T = tileEl({ name: o.name, inf: info(o.takes[0]) });
+        var v = document.createElement('video'); v.controls = true; v.playsInline = true; v.preload = 'metadata'; v.src = o.takes[0].url; T.box.appendChild(v);
+        var a = el('a', '', 'оригинал'); a.target = '_blank'; a.rel = 'noopener noreferrer'; a.href = o.takes[0].orig || o.takes[0].url;
+        if (o.takes.length > 1) o.takes.forEach(function (tk, k) {
+          var b = el('button', 'btn small' + (k === 0 ? ' on' : ''), 'дубль ' + (k + 1)); b.type = 'button';
+          b.addEventListener('click', function () {
+            var was = !v.paused; v.src = tk.url; a.href = tk.orig || tk.url; T.inf.textContent = info(tk);
+            Array.prototype.forEach.call(T.tools.querySelectorAll('button'), function (q) { if (/^дубль/.test(q.textContent)) q.classList.toggle('on', q === b); });
+            if (was) { var p = v.play(); if (p && p.catch) p.catch(function () {}); }
+          });
+          T.tools.appendChild(b);
+        });
+        addVideo(T, v); T.tools.appendChild(a);
+        r2.appendChild(T.root);
+      });
+      m.appendChild(r2);
+    }
+    if (s.summary) m.appendChild(el('p', 'meta', s.summary)).style.cssText = 'color:var(--text-2);font-size:13px;max-width:1100px;margin:14px 0 0';
+  }
+
+  function sheet(s) {
+    $('#shTitle').textContent = s.name + ' — промпт и входы';
+    var b = $('#shBody'); b.textContent = '';
+    var jump = el('div', 'jump'); b.appendChild(jump);
+    function h(t, small) {
+      var x = el('h3', '', t); if (small) x.appendChild(el('small', '', small)); b.appendChild(x);
+      var j = el('button', 'btn small', t); j.type = 'button'; j.addEventListener('click', function () { x.scrollIntoView({ block: 'start' }); }); jump.appendChild(j);
+    }
+    h('Входные картинки', s.inputs.length ? (s.inputs[0].given ? 'Muse получила их вместе с промптом' : 'есть в наборе, но Muse их не давали — только текст') : '');
+    if (!s.inputs.length) b.appendChild(el('p', '', 'У этой сцены входов нет: только текст.'));
+    else {
+      var g = el('div', 'ins');
+      s.inputs.forEach(function (i) {
+        var a = el('a'); a.target = '_blank'; a.rel = 'noopener noreferrer';
+        if (i.url) { a.href = i.url; var im = document.createElement('img'); im.loading = 'lazy'; im.alt = i.name; im.src = i.url; a.appendChild(im); }
+        a.appendChild(el('span', '', i.name + (i.given ? '' : ' · Muse не получала'))); g.appendChild(a);
+      });
+      b.appendChild(g);
+    }
+    h('Наш промпт', 'из стресс-сета, отправлен Muse без правок');
+    b.appendChild(el('pre', '', s.prompt));
+    if (s.ask) { var d0 = el('details'); d0.appendChild(el('summary', '', 'Что мы написали Muse перед промптом')); d0.appendChild(el('pre', '', s.ask)); b.appendChild(d0); }
+    if (s.prompt_ru) { var d1 = el('details'); d1.appendChild(el('summary', '', 'Наш промпт по-русски')); d1.appendChild(el('pre', '', s.prompt_ru)); b.appendChild(d1); }
+    h('Промпт, переписанный самой Muse');
+    if (s.muse_prompt) b.appendChild(el('pre', '', s.muse_prompt));
+    else if (s.reply_full) b.appendChild(el('pre', '', s.reply_full));
+    else b.appendChild(el('p', '', 'Пока нет: Muse ещё не прислала свой вариант.'));
+    if (s.muse_note) { h('Что Muse сказала о своём дубле'); b.appendChild(el('pre', '', s.muse_note)); }
+    if (s.muse_prompt && s.reply_full) { var d2 = el('details'); d2.appendChild(el('summary', '', 'Весь ответ Muse')); d2.appendChild(el('pre', '', s.reply_full)); b.appendChild(d2); }
+    if (s.checks && s.checks.length) {
+      h('Что проверяем в сцене');
+      var ul = el('ul', 'checks'); s.checks.forEach(function (c) { var li = el('li'); li.appendChild(el('b', '', c.name + '. ')); li.appendChild(document.createTextNode(c.detail || '')); ul.appendChild(li); }); b.appendChild(ul);
+    }
+    $('#sheet').hidden = false; b.scrollTop = 0;
+  }
+  setInterval(function () { var b = document.getElementById('bAll'); if (b) b.textContent = vids.some(function (v) { return !v.paused && !v.ended; }) ? '❚❚ Пауза' : '▶ Пуск всех'; }, 300);
+  function closeSheet() { $('#sheet').hidden = true; }
+  $('#shClose').addEventListener('click', closeSheet);
+  $('#sheet').addEventListener('click', function (e) { if (e.target === $('#sheet')) closeSheet(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSheet(); });
+})();
+
+</script>
+</body>
+</html>
