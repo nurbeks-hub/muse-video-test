@@ -135,6 +135,12 @@ button, input { font: inherit; color: inherit; }
 .time { color: var(--text-2); font-size: 13px; margin: 0 0 10px; }
 .time b { color: var(--text); }
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 3px 22px; flex: 1 1 100%; }
+.sum { padding: 10px 16px 12px; border-bottom: 1px solid var(--line); background: var(--canvas); font-size: 14px; }
+.sum > b { font-size: 15px; color: var(--accent); }
+.sum ul { margin: 4px 0 4px; padding-left: 18px; columns: 2 520px; column-gap: 32px; }
+.sum li { break-inside: avoid; margin-bottom: 2px; }
+.sum .src { color: var(--text-3); font-size: 12px; }
+.under .rv .first { color: var(--text-3); }
 
 </style>
 </head>
@@ -153,6 +159,7 @@ button, input { font: inherit; color: inherit; }
     <div class="brand"><b>Muse Video — первый тест</b><span id="tSub"></span></div>
     <div id="facts" class="facts"></div>
   </header>
+  <section id="sum" class="sum" hidden><b>Итог</b><ul id="sumL"></ul><span id="sumS" class="src"></span></section>
   <div class="layout">
     <nav id="side" class="side" aria-label="Сцены"></nav>
     <main id="main" class="main"></main>
@@ -248,11 +255,12 @@ button, input { font: inherit; color: inherit; }
   function start(d) {
     DATA = d;
     document.title = d.title;
-    var tot = 0, ok = 0; d.scenes.forEach(function (s) { tot += s.tiles.filter(function (t) { return t.s !== 'refused'; }).length; ok += ready(s); });
+    var tot = 0, ok = 0; d.scenes.forEach(function (s) { tot += s.tiles.filter(function (t) { return t.s !== 'refused' && t.s !== 'skipped'; }).length; ok += ready(s); });
     $('#tSub').textContent = 'роликов Muse готово ' + ok + ' из ' + tot + ' · обновлено ' + new Date(d.built).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
     var f = $('#facts'); f.textContent = '';
     d.facts.forEach(function (p) { var s = el('span'); s.appendChild(el('i', '', p[0])); s.appendChild(document.createTextNode(p[1])); f.appendChild(s); });
     f.appendChild(el('span', 'src', '(' + d.facts_src + ')'));
+    if (d.summary && d.summary.lines.length) { var sl = $('#sumL'); sl.textContent = ''; d.summary.lines.forEach(function (x) { sl.appendChild(el('li', '', x)); }); $('#sumS').textContent = d.summary.src; $('#sum').hidden = false; }
     var side = $('#side'); side.textContent = '';
     d.groups.forEach(function (g) {
       if (!d.scenes.some(function (s) { return s.group === g.key; })) return;
@@ -261,9 +269,9 @@ button, input { font: inherit; color: inherit; }
         if (s.group !== g.key) return;
         var b = el('button'); b.type = 'button'; b.dataset.i = i;
         b.appendChild(el('span', 'nm', s.name));
-        var n = ready(s), all = s.tiles.every(function (t) { return t.s === 'done' || t.s === 'refused'; }), q = s.tiles.some(function (t) { return t.s === 'queue'; });
+        var n = ready(s), all = s.tiles.every(function (t) { return t.s === 'done' || t.s === 'refused'; }), q = s.tiles.some(function (t) { return t.s === 'queue'; }), sk = s.tiles.filter(function (t) { return t.s === 'skipped'; })[0];
         var st = el('span', 'st num'); st.appendChild(el('span', 'dot' + (all ? ' ok' : '')));
-        st.appendChild(document.createTextNode(n ? n + ' из ' + s.tiles.length : q ? 'в очереди' : 'в работе')); b.appendChild(st);
+        st.appendChild(document.createTextNode(n ? n + ' из ' + s.tiles.length : sk ? (sk.side || 'нет') : q ? 'в очереди' : 'в работе')); b.appendChild(st);
         b.addEventListener('click', function () { show(i); b.blur(); });
         side.appendChild(b);
       });
@@ -391,10 +399,11 @@ button, input { font: inherit; color: inherit; }
     var m = $('#main'); m.textContent = '';
     var p = P = new Player();
     var ar = String(s.ar || '16:9').split(':'); var ratio = (+ar[0] || 16) + ' / ' + (+ar[1] || 9);
+    var tall = (+ar[0] || 16) < (+ar[1] || 9);
     var head = el('div', 'head'), t = el('div', 't');
     t.appendChild(el('h1', '', s.title));
     var meta = el('div', 'meta'), g = DATA.groups.filter(function (x) { return x.key === s.group; })[0];
-    meta.appendChild(document.createTextNode((g ? g.title : '') + (s.set_duration ? ' · в наборе ' + String(s.set_duration).replace('s', ' с') : '') + ' · ' + s.ar + ' · сцена ' + s.id));
+    meta.appendChild(document.createTextNode((g ? g.title : '') + (s.set_duration ? ' · в наборе ' + String(s.set_duration).replace('s', ' с') : '') + ' · ' + s.ar + (s.kind === 'PROBE' ? ' · наша проба' : ' · сцена ' + s.id)));
     if (s.text_only) { meta.appendChild(document.createTextNode(' · ')); meta.appendChild(el('span', 'warn', 'в наборе есть входное фото, Muse получила только текст')); }
     t.appendChild(meta); head.appendChild(t);
     var acts = el('div', 'acts');
@@ -422,7 +431,7 @@ button, input { font: inherit; color: inherit; }
 
     var r1 = el('div', 'row'); r1.style.setProperty('--n', s.tiles.length); r1.id = 'rowMuse';
     s.tiles.forEach(function (x) {
-      var T = tileEl({ muse: true, name: x.label, inf: x.s === 'done' ? info(x) : '' }); T.box.style.aspectRatio = ratio;
+      var T = tileEl({ muse: true, name: x.label, inf: x.s === 'done' ? info(x) : '' }); T.box.style.aspectRatio = ratio; if (tall) { T.box.style.height = '78vh'; T.box.style.width = '100%'; T.box.style.aspectRatio = 'auto'; }
       if (x.s === 'done') {
         var v = document.createElement('video'); T.box.appendChild(v);
         var it = p.add(T.root, T.box, v); it.base = 0.9; fsBtn(T, v);
@@ -437,12 +446,19 @@ button, input { font: inherit; color: inherit; }
           if (r.quality) { var a1 = el('span'); a1.appendChild(document.createTextNode('кино-качество ')); a1.appendChild(el('b', 'num', r.quality + '/10')); rv.appendChild(a1); }
           if (r.adherence) { var a2 = el('span'); a2.appendChild(document.createTextNode('следование промпту ')); a2.appendChild(el('b', 'num', r.adherence + '/10')); rv.appendChild(a2); }
           var rb = el('button', 'btn small', 'отчёт'); rb.type = 'button';
-          rb.addEventListener('click', function (e) { e.stopPropagation(); textSheet(x.label + ' — отчёт ' + r.model, 'Ролик смотрел ' + r.model + '. Это мнение модели, не наша оценка.', r.text); rb.blur(); });
-          rv.appendChild(rb); rv.appendChild(el('span', 'who', 'смотрел ' + r.model)); un.appendChild(rv);
+          rb.addEventListener('click', function (e) { e.stopPropagation(); textSheet(x.label + ' — отчёт ' + r.model, 'Ролик смотрел ' + r.model + (r.kind ? ' (' + r.kind + ')' : '') + '. Это мнение модели, не наша оценка.', r.text); rb.blur(); });
+          rv.appendChild(rb); rv.appendChild(el('span', 'who', 'смотрел ' + r.model + (r.kind ? ' · ' + r.kind : ''))); un.appendChild(rv);
+          if (r.first) {
+            var f1 = el('div', 'rv first'), q1 = r.first;
+            f1.appendChild(el('span', '', 'Первый проход' + (q1.verdict ? ': ' + q1.verdict : '') + (q1.quality ? ', кино-качество ' + q1.quality + '/10' : '') + (q1.adherence ? ', промпт ' + q1.adherence + '/10' : '') + ' — оценка завышена, см. перепроверку'));
+            var rb1 = el('button', 'btn small', 'отчёт первого прохода'); rb1.type = 'button';
+            rb1.addEventListener('click', function (e) { e.stopPropagation(); textSheet(x.label + ' — первый проход ' + q1.model, 'Первый отчёт; позже ролик перепроверен строже.', q1.text); rb1.blur(); });
+            f1.appendChild(rb1); un.appendChild(f1);
+          }
         }
         if (un.childNodes.length) { un.addEventListener('click', function (e) { e.stopPropagation(); }); T.root.appendChild(un); }
       } else {
-        var ph = el('div', 'ph' + (x.s === 'refused' ? ' no' : x.s === 'queue' ? ' q' : '')); ph.appendChild(el('b', '', x.title)); ph.appendChild(el('span', '', x.text)); T.box.appendChild(ph);
+        var ph = el('div', 'ph' + (x.s === 'refused' ? ' no' : x.s === 'queue' || x.s === 'skipped' ? ' q' : '')); ph.appendChild(el('b', '', x.title)); ph.appendChild(el('span', '', x.text)); T.box.appendChild(ph);
       }
       r1.appendChild(T.root);
     });
